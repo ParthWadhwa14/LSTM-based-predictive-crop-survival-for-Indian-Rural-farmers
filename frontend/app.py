@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, time
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 import pydeck as pdk
 import requests
@@ -31,6 +32,10 @@ GEMINI_API_KEY = get_config_value("gemini_api", "GEMINI_API_KEY")
 GEMINI_MODEL = get_config_value("GEMINI_MODEL", default="gemini-2.5-flash")
 WEATHER_BASE_URL = "http://api.weatherapi.com/v1"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+C0 = 1.0
+HUMIDITY_SENSITIVITY = 1.2
+QUALITY_THRESHOLD = 0.2
+MAX_SEQUENCE_LENGTH = 120
 
 
 st.set_page_config(page_title="Crop Shelf Life Predictor", page_icon="🌾")
@@ -305,6 +310,76 @@ def split_weather(rows):
     return temp_seq, humidity_seq
 
 
+def build_manual_storage_timeline(harvest_dt, forecast_days, temp_c, humidity):
+    now = datetime.now()
+    end_dt = datetime.combine(now.date() + timedelta(days=forecast_days), time(23, 59))
+    total_hours = int((end_dt - harvest_dt).total_seconds() // 3600) + 1
+    total_hours = max(5, min(MAX_SEQUENCE_LENGTH, total_hours))
+
+    return [
+        {
+            "timestamp": harvest_dt + timedelta(hours=hour),
+            "temp_c": float(temp_c),
+            "humidity": float(humidity),
+        }
+        for hour in range(total_hours)
+    ]
+
+
+def calculate_degradation_curve(species, rows):
+    species_table = species_k_data[species]
+    table_items = sorted(species_table.items())
+    temperatures = [item[0] for item in table_items]
+    k_values = [item[1] for item in table_items]
+
+    quality = C0
+    curve = []
+
+    for index, row in enumerate(rows):
+        temp_k = row["temp_c"] + 273
+        humidity_fraction = row["humidity"] / 100
+        interpolated_k = np.interp(temp_k, temperatures, k_values)
+
+        rate = interpolated_k * (2.718281828459045 ** (HUMIDITY_SENSITIVITY * humidity_fraction))
+        quality = max(0.0, quality - rate)
+
+        curve.append(
+            {
+                "timestamp": row["timestamp"],
+                "hours_after_harvest": index + 1,
+                "quality": quality,
+                "spoilage_threshold": QUALITY_THRESHOLD,
+            }
+        )
+
+    return pd.DataFrame(curve)
+
+
+def storage_advice(rows):
+    if not rows:
+        return []
+
+    latest_temp = rows[-1]["temp_c"]
+    latest_humidity = rows[-1]["humidity"]
+    average_temp = sum(row["temp_c"] for row in rows) / len(rows)
+    average_humidity = sum(row["humidity"] for row in rows) / len(rows)
+    advice = []
+
+    if latest_temp > 30 or average_temp > 30:
+        advice.append("Temperature is above 30°C. Keep the crop in shade, use ventilated storage, and avoid direct sunlight.")
+    elif latest_temp <= 10:
+        advice.append("Cold storage temperature is low. This generally slows degradation, but avoid freezing-sensitive crops.")
+    else:
+        advice.append("Temperature is moderate. Keep the crop shaded and avoid heat buildup during storage or transport.")
+
+    if latest_humidity > 70 or average_humidity > 70:
+        advice.append("Humidity is above 70%. Fungal growth risk is higher, so improve ventilation and keep produce dry.")
+    else:
+        advice.append("Humidity is below the high-risk range. Continue monitoring moisture and airflow.")
+
+    return advice
+
+
 def risk_label(hours_remaining):
     if hours_remaining > 72:
         return "Safe Condition", "success"
@@ -329,7 +404,34 @@ with st.form("prediction_form"):
             index=available_crops.index("potato"),
             format_func=lambda crop: crop_display_names[crop],
         )
-        location = st.text_input(t("Farm location"), key="farm_location")
+        input_mode = st.radio(
+            t("Condition source"),
+            ["weather", "manual"],
+            format_func=lambda mode: t("Weather from location") if mode == "weather" else t("Manual cold storage/current conditions"),
+        )
+
+        location = ""
+        manual_temp_c = 10.0
+        manual_humidity = 65
+
+        if input_mode == "weather":
+            location = st.text_input(t("Farm location"), key="farm_location")
+        else:
+            manual_temp_c = st.number_input(
+                t("Storage temperature (°C)"),
+                min_value=-5.0,
+                max_value=50.0,
+                value=10.0,
+                step=0.5,
+                help=t("Use this for cold storage, shaded storage, or measured room temperature."),
+            )
+            manual_humidity = st.slider(
+                t("Storage humidity (%)"),
+                min_value=10,
+                max_value=100,
+                value=65,
+                help=t("Enter measured humidity if available. Otherwise use an approximate value."),
+            )
 
     with col2:
         harvest_date = st.date_input(t("Harvest date"), datetime.now().date())
@@ -354,8 +456,16 @@ if submitted:
         st.error(t("Harvest time is outside the selected future weather window."))
         st.stop()
 
-    with st.spinner(t("Fetching weather for the harvest timeline...")):
-        weather_rows = fetch_weather_timeline(location.strip(), harvest_dt, forecast_days)
+    if input_mode == "weather":
+        with st.spinner(t("Fetching weather for the harvest timeline...")):
+            weather_rows = fetch_weather_timeline(location.strip(), harvest_dt, forecast_days)
+    else:
+        weather_rows = build_manual_storage_timeline(
+            harvest_dt,
+            forecast_days,
+            manual_temp_c,
+            manual_humidity,
+        )
 
     if len(weather_rows) < 5:
         st.error(t("Not enough hourly weather data returned for this location and harvest time."))
@@ -384,7 +494,7 @@ if submitted:
     st.subheader(t("Prediction"))
 
     metric_col1, metric_col2, metric_col3 = st.columns(3)
-    metric_col1.metric(t("Weather hours used"), len(prediction_rows))
+    metric_col1.metric(t("Weather hours used") if input_mode == "weather" else t("Storage hours used"), len(prediction_rows))
     metric_col2.metric(t("Remaining from now"), t(f"{max(hours_from_now, 0):.1f} hours"))
     metric_col3.metric(t("Estimated rot time"), spoilage_dt.strftime("%d %b %Y, %I:%M %p"))
 
@@ -400,19 +510,27 @@ if submitted:
             f"Using {len(observed_rows)} observed/current hours and {len(future_rows)} forecast hours "
             f"from {harvest_dt.strftime('%d %b %Y, %I:%M %p')} onward."
         )
+        if input_mode == "weather"
+        else t(
+            f"Using manually entered storage conditions from {harvest_dt.strftime('%d %b %Y, %I:%M %p')} onward."
+        )
     )
+
+    st.subheader(t("Storage Advice"))
+    for advice in storage_advice(prediction_rows):
+        st.info(t(advice))
 
     chart_df = pd.DataFrame(weather_rows)
     chart_df = chart_df.set_index("timestamp")
 
-    st.subheader(t("Weather Used"))
+    st.subheader(t("Weather Used") if input_mode == "weather" else t("Storage Conditions Used"))
     chart_labels = {
         "temp_c": t("Temperature"),
         "humidity": t("Humidity"),
     }
     st.line_chart(chart_df[["temp_c", "humidity"]].rename(columns=chart_labels))
 
-    with st.expander(t("Weather sample")):
+    with st.expander(t("Weather sample") if input_mode == "weather" else t("Storage condition sample")):
         st.dataframe(
             chart_df.head(24).rename(
                 columns={
@@ -422,3 +540,16 @@ if submitted:
             ),
             use_container_width=True,
         )
+
+    degradation_df = calculate_degradation_curve(species, prediction_rows)
+    degradation_df = degradation_df.set_index("timestamp")
+
+    st.subheader(t("Physics Degradation Curve"))
+    st.line_chart(
+        degradation_df[["quality", "spoilage_threshold"]].rename(
+            columns={
+                "quality": t("Quality C"),
+                "spoilage_threshold": t("Spoilage threshold"),
+            }
+        )
+    )

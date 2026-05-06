@@ -458,11 +458,20 @@ The app allows the farmer to enter:
 - Harvest time
 - Future weather window
 - Preferred language
+- Condition source
 
 The farmer can provide location in two ways:
 
 1. Type a location manually, such as a city or village name
 2. Select a location from an interactive India map
+
+The farmer can also choose manual storage conditions instead of weather data. This is useful when the crop is kept in:
+
+- Cold storage
+- Shaded storage
+- A warehouse
+- A shop or mandi storage room
+- Any place where temperature and humidity are measured manually
 
 The app then:
 
@@ -473,6 +482,8 @@ The app then:
 5. Displays estimated spoilage time
 6. Shows risk classification
 7. Displays weather charts and sample weather data
+8. Shows storage advice
+9. Plots the physics degradation curve
 
 ---
 
@@ -525,7 +536,28 @@ Some WeatherAPI plans may limit access to historical weather or long forecast ra
 
 ---
 
-## 17. Regional Language Support
+## 17. Manual Storage Condition Input
+
+The app also supports manual condition input for cases where weather data does not represent the actual storage environment.
+
+This is especially useful for cold storage. For example, a farmer may store potatoes or onions inside a controlled storage space where the temperature is much lower than outside weather.
+
+Manual inputs:
+
+- Storage temperature in degree Celsius
+- Storage humidity in percent
+
+When manual mode is selected, the app generates a constant hourly condition sequence from harvest time onward and sends it to the same LSTM model.
+
+This allows the system to answer questions such as:
+
+> If I keep this crop at 8°C and 65% humidity, when will it spoil?
+
+This feature makes the app useful not only for open-field weather exposure, but also for storage planning.
+
+---
+
+## 18. Regional Language Support
 
 The app supports regional languages using the Gemini API.
 
@@ -577,7 +609,7 @@ If Gemini is unavailable, the app falls back to English.
 
 ---
 
-## 18. Risk Classification
+## 19. Risk Classification
 
 The predicted time remaining is classified into three risk levels:
 
@@ -596,7 +628,59 @@ This helps the farmer quickly decide whether to:
 
 ---
 
-## 19. Technology Stack
+## 20. Storage Advice
+
+After prediction, the app gives simple storage advice.
+
+Rules currently used:
+
+| Condition | Advice |
+|---|---|
+| Temperature above 30°C | Keep the crop in shade, use ventilated storage, and avoid direct sunlight |
+| Humidity above 70% | Fungal growth risk is higher, so improve ventilation and keep produce dry |
+| Low cold-storage temperature | Degradation is slower, but freezing-sensitive crops should be handled carefully |
+
+This turns the system from only a prediction model into a decision-support tool for farmers.
+
+Why this matters:
+
+- Farmers get direct action points
+- The output is easier to understand
+- The system becomes more useful in rural settings
+- It connects scientific prediction with practical storage decisions
+
+---
+
+## 21. Physics Degradation Curve
+
+The app plots a degradation curve:
+
+```text
+Time vs Quality C
+```
+
+The curve uses the same physics idea as the training simulation:
+
+```text
+C = C - k(T) * exp(B * RH) * dt
+```
+
+The graph also shows the spoilage threshold:
+
+```text
+C = 0.2
+```
+
+Why this is important:
+
+- It visually demonstrates heat-transfer-based degradation
+- It helps explain the engineering logic during a viva or demo
+- It shows how crop quality decreases over time
+- It makes the project more interpretable than a black-box ML model
+
+---
+
+## 22. Technology Stack
 
 | Component | Technology |
 |---|---|
@@ -614,7 +698,7 @@ This helps the farmer quickly decide whether to:
 
 ---
 
-## 20. Project Structure
+## 23. Project Structure
 
 ```text
 CLL251-Project/
@@ -651,7 +735,7 @@ Main files:
 
 ---
 
-## 21. Installation
+## 24. Installation
 
 Create and activate a virtual environment:
 
@@ -674,7 +758,7 @@ pip install watchdog
 
 ---
 
-## 22. Streamlit Cloud Secrets
+## 25. Streamlit Cloud Secrets
 
 For Streamlit Cloud deployment, add API keys in the app's secrets box. Use TOML format:
 
@@ -715,7 +799,7 @@ Do not share API keys publicly.
 
 ---
 
-## 23. Running the Application
+## 26. Running the Application
 
 Run the Streamlit app:
 
@@ -745,7 +829,7 @@ Open the URL in a browser.
 
 ---
 
-## 24. Training the Models
+## 27. Training the Models
 
 Train all crop models:
 
@@ -775,13 +859,13 @@ model/{crop}_target_scaler.pkl
 
 ---
 
-## 25. Inference Flow
+## 28. Inference Flow
 
 When prediction is requested:
 
 1. The user selects crop, location, harvest date, and harvest time
-2. The app fetches weather from WeatherAPI
-3. Weather is converted into hourly temperature and humidity sequences
+2. The app either fetches weather from WeatherAPI or uses manual storage conditions
+3. Weather/storage data is converted into hourly temperature and humidity sequences
 4. Temperature is converted from Celsius to Kelvin
 5. Humidity is converted into a fraction
 6. Crop-specific `k(T)` values are calculated
@@ -790,11 +874,13 @@ When prediction is requested:
 9. LSTM predicts remaining useful life
 10. Target scaler converts output back to real hours
 11. App calculates estimated spoilage date and time
-12. App displays risk category and weather chart
+12. App displays risk category and weather/storage chart
+13. App gives storage advice
+14. App plots the physics degradation curve
 
 ---
 
-## 26. Example User Flow
+## 29. Example User Flow
 
 Example:
 
@@ -812,9 +898,19 @@ Estimated rot time: Date and time
 Risk: Safe / Moderate / High risk
 ```
 
+Manual cold-storage example:
+
+- Crop: Onion
+- Condition source: Manual cold storage/current conditions
+- Storage temperature: 8°C
+- Storage humidity: 65%
+- Harvest time: Today
+
+The system predicts shelf life under the manually entered storage condition instead of outside weather.
+
 ---
 
-## 27. Real-World Applications
+## 30. Real-World Applications
 
 This system can help:
 
@@ -845,7 +941,7 @@ Society:
 
 ---
 
-## 28. Innovation
+## 31. Innovation
 
 This project is innovative because it:
 
@@ -857,13 +953,16 @@ This project is innovative because it:
 - Supports multiple crop categories
 - Provides regional language support
 - Includes map-based location selection
+- Supports manual cold-storage condition input
+- Gives practical storage advice
+- Shows a physics degradation curve
 - Is designed for rural usability
 
 The important point is that this is not a generic black-box ML model. It is guided by physical degradation behavior.
 
 ---
 
-## 29. Limitations
+## 32. Limitations
 
 Current limitations:
 
@@ -874,13 +973,14 @@ Current limitations:
 - Humidity modeling is simplified
 - Crop variety differences are not included
 - Microbial growth is not separately modeled
-- Physical cold-storage conditions are not yet included
+- Manual cold-storage mode assumes uniform storage conditions
 - Map currently selects from predefined markers instead of arbitrary pin drop
 - Historical weather availability depends on the WeatherAPI plan
+- Manual storage mode assumes temperature and humidity remain constant over the selected period
 
 ---
 
-## 30. Future Improvements
+## 33. Future Improvements
 
 Possible future improvements:
 
@@ -897,10 +997,12 @@ Possible future improvements:
 - Direct arbitrary map pin selection
 - Storage cost vs spoilage-risk optimization
 - Recommendation of best sale or transport time
+- Manual multi-hour temperature and humidity table upload
+- Sensor-based automatic cold-storage readings
 
 ---
 
-## 31. Final Impact Statement
+## 34. Final Impact Statement
 
 This project demonstrates how heat transfer principles and machine learning can be combined to build a practical agricultural decision-support system.
 
