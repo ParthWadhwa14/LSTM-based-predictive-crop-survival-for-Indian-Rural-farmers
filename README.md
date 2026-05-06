@@ -498,10 +498,10 @@ This feature improves usability for farmers who may prefer selecting a region vi
 
 The app uses WeatherAPI.
 
-Environment variable:
+Streamlit Cloud secret:
 
 ```text
-weather_api=YOUR_WEATHERAPI_KEY
+weather_api = "YOUR_WEATHERAPI_KEY"
 ```
 
 Weather endpoints used:
@@ -529,10 +529,10 @@ Some WeatherAPI plans may limit access to historical weather or long forecast ra
 
 The app supports regional languages using the Gemini API.
 
-Environment variable:
+Streamlit Cloud secret:
 
 ```text
-gemini_api=YOUR_GEMINI_API_KEY
+gemini_api = "YOUR_GEMINI_API_KEY"
 ```
 
 Default Gemini model:
@@ -609,7 +609,7 @@ This helps the farmer quickly decide whether to:
 | Maps | PyDeck |
 | Weather data | WeatherAPI |
 | Translation | Gemini API |
-| Environment variables | python-dotenv |
+| Configuration | Streamlit secrets |
 | Model storage | `.pth` and `.pkl` files |
 
 ---
@@ -636,7 +636,6 @@ CLL251-Project/
 |
 |-- requirements.txt
 |-- README.md
-|-- .env
 ```
 
 Main files:
@@ -648,7 +647,7 @@ Main files:
 | `model/interface.py` | Loads model and performs prediction |
 | `dataset/testset.csv` | Weather dataset used for model training |
 | `requirements.txt` | Python dependencies |
-| `.env` | Local API keys, not meant to be committed publicly |
+| Streamlit secrets | Deployment API keys for WeatherAPI and Gemini |
 
 ---
 
@@ -675,22 +674,44 @@ pip install watchdog
 
 ---
 
-## 22. Environment Variables
+## 22. Streamlit Cloud Secrets
 
-Create a `.env` file in the project root:
+For Streamlit Cloud deployment, add API keys in the app's secrets box. Use TOML format:
 
 ```text
-weather_api=YOUR_WEATHERAPI_KEY
-gemini_api=YOUR_GEMINI_API_KEY
+weather_api = "YOUR_WEATHERAPI_KEY"
+gemini_api = "YOUR_GEMINI_API_KEY"
 ```
 
 Optional:
 
 ```text
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL = "gemini-2.5-flash"
 ```
 
-Do not share your `.env` file publicly because it contains API keys.
+Rules:
+
+- Keep keys inside quotes
+- Do not add commas
+- Do not wrap the values in JSON braces
+- Do not add an unnecessary section such as `[api]`
+
+The frontend reads these values using:
+
+```python
+st.secrets["weather_api"]
+st.secrets["gemini_api"]
+```
+
+For local development outside Streamlit Cloud, the app also supports OS environment variables:
+
+```text
+WEATHER_API_KEY
+GEMINI_API_KEY
+GEMINI_MODEL
+```
+
+Do not share API keys publicly.
 
 ---
 
@@ -888,4 +909,3 @@ By predicting crop shelf life using harvest time, weather conditions, crop-speci
 The final vision is a simple tool that helps a farmer answer:
 
 > When will my crop spoil, and how quickly should I act?
-

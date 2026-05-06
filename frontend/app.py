@@ -6,7 +6,6 @@ import pandas as pd
 import pydeck as pdk
 import requests
 import streamlit as st
-from dotenv import load_dotenv
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
@@ -15,10 +14,21 @@ if PROJECT_ROOT not in sys.path:
 from model.interface import predict_rul, species_k_data
 
 
-load_dotenv()
-API_KEY = os.getenv("weather_api") or os.getenv("WEATHER_API_KEY")
-GEMINI_API_KEY = os.getenv("gemini_api") or os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+def get_config_value(secret_name, env_name=None, default=None):
+    try:
+        value = st.secrets.get(secret_name)
+    except Exception:
+        value = None
+
+    if value:
+        return value
+
+    return os.getenv(env_name or secret_name, default)
+
+
+API_KEY = get_config_value("weather_api", "WEATHER_API_KEY")
+GEMINI_API_KEY = get_config_value("gemini_api", "GEMINI_API_KEY")
+GEMINI_MODEL = get_config_value("GEMINI_MODEL", default="gemini-2.5-flash")
 WEATHER_BASE_URL = "http://api.weatherapi.com/v1"
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -193,10 +203,10 @@ st.title(t("🌾 Crop Shelf Life Prediction System"))
 st.write(t("Predict crop shelf life from the farmer's location, harvest time, and weather conditions."))
 
 if not API_KEY:
-    st.warning(t("Weather API key not found. Put it in a .env file as weather_api=YOUR_KEY"))
+    st.warning(t("Weather API key not found. Add weather_api in Streamlit Cloud secrets."))
 
 if selected_language != "English" and not GEMINI_API_KEY:
-    st.warning(t("Gemini API key not found. Put it in a .env file as gemini_api=YOUR_KEY to enable regional languages."))
+    st.warning(t("Gemini API key not found. Add gemini_api in Streamlit Cloud secrets to enable regional languages."))
 
 show_india_location_map()
 

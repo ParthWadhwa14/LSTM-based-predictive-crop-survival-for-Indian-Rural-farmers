@@ -4,6 +4,5 @@ scikit-learn
 torch
 matplotlib
 streamlit
-python-dotenv
 pydeck
 requests
